@@ -73,13 +73,28 @@ button[disabled]{opacity:.6;cursor:default}
     if (id !== CFG.page || parts[i] != null) return;
     parts[i] = b64; if (++arrived === CFG.parts && postOk) postOk(parts.join(''));
   };
-  var post = new Promise(function (ok, fail) {
-    postOk = ok;
-    for (var i = 0; i < CFG.parts; i++) {
-      var s = document.createElement('script'); s.src = 'd/' + CFG.page + '.' + i + '.js'; s.async = true;
-      s.onerror = function () { fail(new Error('load')); };
-      document.head.appendChild(s);
-    }
+  // The files keep their names from one build to the next, and a browser may reuse a file it has for ten minutes. So ask the
+  // server, uncached, which build is there now, and put that build's stamp on every file's address: a new build is then seen
+  // at the next reload. (Opened as a file from disk there is nothing to ask, and nothing cached either.)
+  var build = (window.fetch && location.protocol !== 'file:'
+    ? fetch('d/v.json', { cache: 'no-store' }).then(function (r) { return r.ok ? r.json() : {}; }) : Promise.resolve({}))
+    .catch(function () { return {}; })
+    .then(function (j) {
+      var me = (j.pages || {})[(location.pathname.split('/').pop() || 'index.html')] || {};
+      // this page may itself be an older copy: the server's list says where the post is now
+      if (me.page && me.parts) { CFG.page = String(me.page).replace(/[^0-9a-f]/g, ''); CFG.parts = +me.parts; }
+      window.__gateV = String(j.v || '').replace(/[^0-9a-z]/gi, '');
+      return window.__gateV;
+    });
+  var post = build.then(function (v) {
+    return new Promise(function (ok, fail) {
+      postOk = ok;
+      for (var i = 0; i < CFG.parts; i++) {
+        var s = document.createElement('script'); s.src = 'd/' + CFG.page + '.' + i + '.js' + (v ? '?v=' + v : ''); s.async = true;
+        s.onerror = function () { fail(new Error('load')); };
+        document.head.appendChild(s);
+      }
+    });
   });
   post.catch(function () {});
 
